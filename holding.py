@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Print which Claude Code agents still hold background work although Herdr shows them done or idle.
+"""Print which Claude Code agents ended their turn but still hold background work.
+
+Herdr shows them done or idle, or, since Claude Code 2.1.33x reports "working" while a background
+shell or task runs, working.
 
 Output: {"<terminal address>": "<why>"}, e.g. {"t17": "schedule 17 9,13,17 * * 1-5", "t2m": "1 monitor"}.
 Other machines (hc machine ls) run this same script over `hc exec --on`; their rows come back as <machine>/<terminal>.
@@ -26,6 +29,8 @@ CONFIG_DIRS = sorted({os.path.dirname(d) for d in glob.glob(os.path.expanduser("
                      | ({os.environ["CLAUDE_CONFIG_DIR"]} if os.environ.get("CLAUDE_CONFIG_DIR") else set()))
 CACHE = os.path.expanduser("~/.cache/herdr-agents-holding.json")
 CRON_EXPIRY_DAYS = 7  # Claude's own limit for recurring session schedules
+# Claude's task id prefixes, for the tasks it reports to Herdr (`records`) after the turn ends.
+TASK_KINDS = {"a": "agent", "r": "cloud agent", "t": "teammate", "w": "workflow", "m": "monitor"}
 MARKS = ('"humanSchedule"', '"CronDelete"', "scheduled_task_fire", "session_cron_carry",
          '"ScheduleWakeup"', "ubscribePR", "subscribe_pr_activity")
 
@@ -56,12 +61,25 @@ def sessions():
 
 
 def footer(address):
-    """Claude's own counts of what is running, e.g. ["1 monitor", "2 shells"]."""
-    for line in reversed(hc("read", address, "--lines", "0").splitlines()[-8:]):
+    """Claude's own counts of what is running, e.g. ["1 monitor", "2 shells"], and whether a turn is
+    running (its "esc to interrupt" hint is on the screen)."""
+    lines = hc("read", address, "--lines", "0").splitlines()[-8:]
+    turn = any("esc to interrupt" in line for line in lines)
+    for line in reversed(lines):
         if "to manage" in line:
             parts = [p.strip() for p in line.split("·")]
-            return [p for p in parts if re.fullmatch(r"\d+ [a-z][a-z ]*", p)]
-    return []
+            return [p for p in parts if re.fullmatch(r"\d+ [a-z][a-z ]*", p)], turn
+    return [], turn
+
+
+def tasks(records):
+    """What Claude reports still running to Herdr, by kind: ["1 workflow"]. Shells are left to the footer."""
+    kinds = {}
+    for rid, r in (records or {}).items():
+        kind = TASK_KINDS.get(rid[:1])
+        if kind and isinstance(r, dict) and r.get("state") == "working":
+            kinds[kind] = kinds.get(kind, 0) + 1
+    return [f"{n} {k}" + ("s" if n > 1 else "") for k, n in kinds.items()]
 
 
 def scan(path, state, since):
@@ -141,12 +159,14 @@ def timers(session, config_dir, cache, now):
 
 
 def inspect(term):
-    """A terminal's Claude pid and footer counts."""
+    """A terminal's Claude pid, footer counts, whether a turn is running, and its running tasks."""
     try:
-        pid = json.loads(hc("get", term["address"], "--json"))["foreground"]["pid"]
+        got = json.loads(hc("get", term["address"], "--json"))
+        pid, records = got["foreground"]["pid"], got.get("records")
     except (ValueError, KeyError, TypeError):
-        pid = None
-    return term["address"], pid, footer(term["address"])
+        pid, records = None, None
+    counts, turn = footer(term["address"])
+    return term, pid, counts, turn, tasks(records)
 
 
 def remote(machine):
@@ -173,8 +193,8 @@ def main():
         terms = json.loads(hc("ls", "--json"))["terminals"]
     except (ValueError, KeyError):
         sys.exit("holding: hc ls failed")
-    # Only where Herdr shows nothing going on; "/" in an address means another machine, which runs its own copy.
-    terms = [t for t in terms if t.get("agent") == "claude-code" and t.get("status") in ("done", "idle")
+    # "/" in an address means another machine, which runs its own copy.
+    terms = [t for t in terms if t.get("agent") == "claude-code" and t.get("status") in ("done", "idle", "working")
              and "/" not in t["address"]]
     try:
         cache = json.load(open(CACHE))
@@ -182,15 +202,22 @@ def main():
         cache = {}
     known, now, out = sessions(), time.time(), {}
     seen = list(pool.map(inspect, terms))
-    for address, pid, counts in seen:
-        why = list(counts)
+    for term, pid, counts, turn, running in seen:
+        address = term["address"]
+        why = counts + [r for r in running if not any(r.split(" ")[1].rstrip("s") in c for c in counts)]
+        if term["status"] == "working":
+            # Claude reports working while a background shell or task runs. Waiting only with the turn
+            # over (no "esc to interrupt") and Claude's session saying what still runs.
+            status = known[pid][0].get("status") if pid in known else None
+            if turn or not (status == "shell" or (status == "busy" and why)):
+                continue
         if pid in known:
             session, config_dir = known[pid]
             status, age = session.get("status"), now - session.get("statusUpdatedAt", 0) / 1000
             if not why and status == "shell":
                 why.append("shell or monitor")
             # "busy" with the turn over means delegated work; the age skips a turn that is just starting.
-            if status == "busy" and age > 5 and not any("agent" in w or "workflow" in w for w in why):
+            if status == "busy" and age > 5 and not any(k in w for w in why for k in ("agent", "workflow", "teammate")):
                 why.append("background agents")
             try:
                 why += timers(session, config_dir, cache, now)

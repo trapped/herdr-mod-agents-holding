@@ -1,11 +1,12 @@
 # herdr-mod-agents-holding
 
 The [Herdr](https://herdr.dev) desktop app shows a Claude Code agent as done or idle as soon as
-its turn ends, even when it still holds a monitor, a background shell or a schedule. This mod
-adds a "Waiting" section to the Agents list for those agents, with the reason on each row
+its turn ends, even when it still holds a monitor, a background shell or a schedule. Since about
+2.1.335, Claude Code instead reports "working" for as long as a background shell or task runs, so
+those agents sit under Working with a spinner. This mod adds a "Waiting" section to the Agents list for those agents, with the reason on each row
 ("1 monitor", "schedule", "wakes 14:30").
 
-Verified against Claude Code 2.1.323. Every source is a Claude Code internal and may change.
+Verified against Claude Code 2.1.336. Every source is a Claude Code internal and may change.
 Agents on other machines too, if they have `python3` and `hc` (see below).
 
 ## Install
@@ -21,14 +22,18 @@ The folder must be called `agents-holding`.
 ## The rule
 
 An agent is "waiting" only on positive evidence that it holds something, and the row says what.
-Everything else stays as Herdr reports it. If a source stops working, rows fall back to idle.
+Everything else stays as Herdr reports it. If a source stops working, rows fall back to idle, or
+to working.
+
+An agent Herdr shows working counts as waiting only if its turn is over (no "esc to interrupt" on
+the screen) and its session file says `shell`, or says `busy` with a running task or a footer count.
 
 ## Cases and sources
 
 | # | Case | Source | Tested |
 |---|---|---|---|
 | 1 | Background shell, or a monitor that runs a shell command | session file `status: shell`; the footer says which ("1 monitor", "1 shell") | yes |
-| 2 | Background sub-agents, workflows, teammates, cloud agents | session file `status: busy` while Herdr shows done or idle | no, read from the code |
+| 2 | Background sub-agents, workflows, teammates, cloud agents | session file `status: busy` with the turn over; the task Claude reports to Herdr (`records` in `hc get`, kind from the id's first letter) says which ("1 workflow") | yes, a workflow |
 | 3 | A dialog or question is open | not handled: Herdr shows "Needs you" | - |
 | 4 | Scheduled task, session-only | transcript: `toolUseResult` of `CronCreate`, `CronDelete`, `scheduled_task_fire`, `session_cron_carry` | yes |
 | 5 | One-off wake-up | transcript: `ScheduleWakeup` (time of call + `delaySeconds`) | no |
@@ -75,7 +80,7 @@ So nothing here is a copy:
 
 | File | What it does |
 |---|---|
-| `holding.py` | prints `{"<terminal>": "<why>"}` for local Claude agents Herdr shows done or idle; keeps its place in each transcript in `~/.cache/herdr-agents-holding.json` |
+| `holding.py` | prints `{"<terminal>": "<why>"}` for local Claude agents whose turn is over but that still hold something; keeps its place in each transcript in `~/.cache/herdr-agents-holding.json` |
 | `patch.py` | generates `main.js` and `mod.json` (both git-ignored) |
 | `layout.json` | the layout edit |
 | `sync.py` | builds `layouts/main-mods.json` |

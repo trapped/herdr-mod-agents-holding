@@ -46,9 +46,10 @@ EDITS = [
     # waiting is not the agent finishing: keep the time it stopped
     ('      const s = a.status === "done" ? "idle" : a.status;\n',
      '      const s = a.status === "done" || a.status === "waiting" ? "idle" : a.status;\n'),
-    # done or idle, but still holding something: waiting
+    # turn over but still holding something: waiting. Claude reports "working" while a background
+    # shell or task runs; holding.py only lists those whose turn has ended.
     ("    let list = agents();\n",
-     "    let list = agents().map((a) => (this.holding?.[a.address] && (a.status === \"idle\" || a.status === \"done\")\n"
+     "    let list = agents().map((a) => (this.holding?.[a.address] && (a.status === \"idle\" || a.status === \"done\" || a.status === \"working\")\n"
      "      ? { ...a, status: \"waiting\", unseen: a.status === \"done\", why: this.holding[a.address] } : a));\n"),
     # its mark: a clock, in the done color while it has news you haven't seen
     ("    // Idle: a ring; done: a dot.\n",
