@@ -1,1 +1,1 @@
-{ "replace_mod": "agents", "build": "patch.py" }
+{ "replace_mod": "sheet-side", "props": { "part": "agents" }, "build": "patch.py" }

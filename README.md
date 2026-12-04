@@ -69,10 +69,12 @@ the screen) and its session file says `shell`, or says `busy` with a running tas
 Herdr replaces its shipped mods and its `main` layout on every start, and never updates copies.
 So nothing here is a copy:
 
-- `patch.py` builds this mod's `main.js` and `mod.json` from Herdr's shipped `agents` mod plus a
+- `patch.py` builds this mod (its `.js` files and `mod.json`) from Herdr's shipped `sheet-side` mod,
+  the sidebar, whose `agents.js` draws the Agents list, plus a
   few exact edits. If an edit no longer fits (Herdr changed that code), nothing is written.
 - `sync.py` builds `layouts/main-mods.json`: Herdr's current `main` plus the edit in every mod's
-  `layout.json`. Here that edit runs `patch.py` and shows this mod in place of `agents`. If
+  `layout.json`. Here that edit runs `patch.py` and shows this mod where `sheet-side` shows its `agents` part
+  (before Herdr's December 2026 update the list was its own `agents` mod). If
   `patch.py` fails, the layout keeps Herdr's own list.
 - The mod runs `sync.py` on every start, so both follow Herdr updates.
 
@@ -81,6 +83,6 @@ So nothing here is a copy:
 | File | What it does |
 |---|---|
 | `holding.py` | prints `{"<terminal>": "<why>"}` for local Claude agents whose turn is over but that still hold something; keeps its place in each transcript in `~/.cache/herdr-agents-holding.json` |
-| `patch.py` | generates `main.js` and `mod.json` (both git-ignored) |
+| `patch.py` | generates the `.js` files and `mod.json` (all git-ignored) |
 | `layout.json` | the layout edit |
 | `sync.py` | builds `layouts/main-mods.json` |
